@@ -26,6 +26,8 @@
 #include <time.h>
 #include <sys/time.h>
 #include <stdint.h>
+#include <fcntl.h>
+#include <unistd.h>
 
 #include "sysdeps.h"
 #include "adb.h"
@@ -1644,6 +1646,38 @@ int handle_host_request(char *service, transport_type ttype, char* serial, int r
 int recovery_mode = 0;
 #endif
 
+#if !ADB_HOST
+/* lte26007: adbd 启动早期从 amt 产线分区读取设备序列号并设置 ro.serialno
+ * (Settings -> 关于手机 -> 序列号 / Build.SERIAL)。
+ * 为什么不在 init 的 exec 子进程里 setprop: property_service 拒绝 init 域
+ * 的 setprop 请求, 而 adbd 域可正常设置 (实机验证)。
+ * USB gadget iSerial 仍由 init.target.rc -> set-serial.sh 在 post-fs-data
+ * 写入 (早于 gadget enable, adbd 启动时 gadget 已 enable 无法再改描述符)。 */
+static void set_serial_from_amt(void)
+{
+    char buf[64];
+    FILE *fp;
+    char *p, *e;
+
+    /* 注意: adb.c 顶部把 open/read/close 宏重定义为 ___xxx_*, 这里用 stdio */
+    fp = fopen("/amt/sn.txt", "r");
+    if (fp == NULL) return;
+    if (fgets(buf, sizeof(buf), fp) == NULL) {
+        fclose(fp);
+        return;
+    }
+    fclose(fp);
+
+    p = buf;
+    while (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n') p++;
+    e = p + strlen(p);
+    while (e > p && (e[-1] == '\n' || e[-1] == '\r' ||
+                     e[-1] == ' ' || e[-1] == '\t')) *--e = '\0';
+    if (*p != '\0')
+        property_set("ro.serialno", p);
+}
+#endif
+
 int main(int argc, char **argv)
 {
 #if ADB_HOST
@@ -1662,6 +1696,7 @@ int main(int argc, char **argv)
 
     start_device_log();
     D("Handling main()\n");
+    set_serial_from_amt();
     return adb_main(0, DEFAULT_ADB_PORT);
 #endif
 }

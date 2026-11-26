@@ -251,8 +251,15 @@ static int check_perms(const char *name, unsigned int uid, unsigned int gid, cha
     if(!strncmp(name, "ro.", 3))
         name +=3;
 
-    if (uid == 0)
+    if (uid == 0) {
+        /* lte26007: init 的 exec 子进程会切到 init_shell/shell 域, 对
+         * serialno 无 property_service set 权限, 导致 /amt 产线 SN 注入
+         * 失败。仅对 uid 0 的 serialno 放行 (property_set 里仍只允许
+         * "空 -> 非空" 一次写入)。 */
+        if (!strcmp(name, "serialno"))
+            return 1;
         return check_mac_perms(name, sctx);
+    }
 
     app_id = multiuser_get_app_id(uid);
     if (app_id == AID_BLUETOOTH) {
@@ -343,7 +350,21 @@ int property_set(const char *name, const char *value)
 
     if(pi != 0) {
         /* ro.* properties may NEVER be modified once set */
-        if(!strncmp(name, "ro.", 3)) return -1;
+        if(!strncmp(name, "ro.", 3)) {
+            /* lte26007: 联芯产线设备序列号在 /amt/sn.txt, 开机后由
+             * init.target.rc 注入 ro.serialno; 属性区初始化时该属性已
+             * 作为空值存在, 特例允许 "空值 -> 真实值" 的一次更新
+             * (值非空后仍遵守 ro.* 不可修改规则)。 */
+            char cur[PROP_VALUE_MAX];
+            if (strcmp(name, "ro.serialno") != 0)
+                return -1;
+            if (value == NULL || value[0] == '\0')
+                return -1;
+            cur[0] = '\0';
+            __system_property_get(name, cur);
+            if (cur[0] != '\0')
+                return -1;
+        }
 
         __system_property_update(pi, value, valuelen);
     } else {
