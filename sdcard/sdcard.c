@@ -1963,9 +1963,29 @@ static int sdcardfs_setup(const char *source_path, const char *dest_path, uid_t 
                         gid_t fsgid, bool multi_user, userid_t userid, gid_t gid, mode_t mask) {
     char opts[256];
 
+    /* AGS-W09：华为官方 3.18 内核的 sdcardfs（Samsung 2.1.3 移植）挂载
+     * 接口与 AOSP 7.x 不同，不支持 fsuid/fsgid/multiuser/userid：
+     *   - 底层所有者用 uid/gid；访问组用 mgid；
+     *   - mask 不是权限值而是索引（0=default 0006 / 1=read 0027 /
+     *     2=write 0007，内核对其它值一律取 0007）；
+     *   - 多用户布局用 derive=legacy（/data/media/<user_id> 顶层 + 顶层
+     *     obb，与 AOSP 及官方 EMUI 的数据布局一致；unified 是 Samsung
+     *     的 /Android/user 布局，不适用）。
+     * userid 对 legacy 布局无需显式传入（内核按挂载路径推导）。
+     */
+    int mask_index;
+    if (mask == 0006) {
+        mask_index = 0;
+    } else if (mask == 0027) {
+        mask_index = 1;
+    } else {
+        mask_index = 2;
+    }
+    (void) userid;
+
     snprintf(opts, sizeof(opts),
-            "fsuid=%d,fsgid=%d,%smask=%d,userid=%d,gid=%d",
-            fsuid, fsgid, multi_user?"multiuser,":"", mask, userid, gid);
+            "uid=%d,gid=%d,mgid=%d,mask=%d,derive=%s",
+            fsuid, fsgid, gid, mask_index, multi_user ? "legacy" : "none");
 
     if (mount(source_path, dest_path, "sdcardfs",
                         MS_NOSUID | MS_NODEV | MS_NOEXEC | MS_NOATIME, opts) != 0) {

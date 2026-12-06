@@ -604,7 +604,10 @@ on property:sys.init_log_level=*
     loglevel ${sys.init_log_level}
 
 on charger
-    class_start charger
+    # AGS-W09: 华为 bootloader 在 USB 供电冷启动时传 androidboot.mode=charger，
+    # 官方 EMUI 会进入充电界面。本设备未移植华为 charger UI，且设备使用场景
+    # 需要插电即正常开机（平板常驻供电），因此直接切回正常启动流程。
+    setprop sys.boot_from_charger_mode 1
 
 on property:vold.decrypt=trigger_reset_main
     class_reset main

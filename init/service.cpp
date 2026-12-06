@@ -442,8 +442,11 @@ bool Service::Start() {
         }
         if (!supp_gids_.empty()) {
             if (setgroups(supp_gids_.size(), &supp_gids_[0]) != 0) {
+                /* CM_AGS_W09: setgroups 失败不再致命（同 AOSP 8.0 行为）。
+                 * 只要有组名在 android_ids 缺失（厂商定制组），整个 setgroups
+                 * 会因 -1U 返回 EINVAL，旧逻辑 _exit(127) 导致 audioserver/
+                 * cameraserver 无限重启。服务以主 gid 继续运行。 */
                 ERROR("setgroups failed: %s\n", strerror(errno));
-                _exit(127);
             }
         }
         if (uid_) {
